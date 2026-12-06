@@ -1,0 +1,35 @@
+<Window x:Class="Ymm4MaterialBrowser.TagManagerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="タグ管理" Width="380" Height="380"
+        WindowStartupLocation="CenterScreen">
+    <Grid Margin="10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <ListBox x:Name="TagList" Grid.Row="0" SelectionChanged="TagList_SelectionChanged">
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <TextBlock Text="{Binding Name}" />
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,8,0,0">
+            <TextBox x:Name="RenameBox" Width="200" VerticalContentAlignment="Center" ToolTip="新しいタグ名" />
+            <Button Content="改名" Click="Rename_Click" Padding="10,3" Margin="6,0,0,0" />
+        </StackPanel>
+
+        <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,6,0,0">
+            <ComboBox x:Name="MergeTargetBox" Width="200" ToolTip="統合先のタグ" />
+            <Button Content="統合" Click="Merge_Click" Padding="10,3" Margin="6,0,0,0" />
+            <Button Content="削除" Click="Delete_Click" Padding="10,3" Margin="6,0,0,0" />
+        </StackPanel>
+
+        <Button Grid.Row="3" Content="閉じる" Click="Close_Click" Padding="14,4" Margin="0,10,0,0" HorizontalAlignment="Right" />
+    </Grid>
+</Window>
