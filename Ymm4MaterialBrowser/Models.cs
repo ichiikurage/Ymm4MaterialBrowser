@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Media;
@@ -54,8 +54,9 @@ public sealed class MaterialItem : INotifyPropertyChanged
         }
     }
 
-    /// <summary>License notation (e.g. I-O-O-OR-OR), parsed from the file
-    /// name unless manually overridden.</summary>
+    /// <summary>License notation (e.g. I-O-O-OR-OR) parsed from the file
+    /// name. Manual and folder-assigned notations live in their own
+    /// properties; EffectiveLicenseNotation decides which one applies.</summary>
     public string? LicenseNotation
     {
         get => licenseNotation;
@@ -68,6 +69,20 @@ public sealed class MaterialItem : INotifyPropertyChanged
             }
         }
     }
+
+    /// <summary>License notation set by hand for this material.</summary>
+    public string? ManualLicenseNotation { get; set; }
+
+    /// <summary>License notation inherited from the registered folder
+    /// this material sits in, when the folder has one assigned.</summary>
+    public string? AssignedLicenseNotation { get; set; }
+
+    /// <summary>The license that actually applies: the manual notation
+    /// first, then the folder assignment, then the file name.</summary>
+    public string? EffectiveLicenseNotation =>
+        !string.IsNullOrWhiteSpace(ManualLicenseNotation) ? ManualLicenseNotation
+        : !string.IsNullOrWhiteSpace(AssignedLicenseNotation) ? AssignedLicenseNotation
+        : LicenseNotation;
 
     private string? title;
     private string? author;
@@ -481,6 +496,7 @@ public sealed class FolderAssignment
     public string? ParentId { get; set; }
     public string? Author { get; set; }
     public string? Category { get; set; }
+    public string? LicenseNotation { get; set; }
 }
 
 /// <summary>Resolves which folder assignment applies to a file: the

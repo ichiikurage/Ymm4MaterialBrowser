@@ -1,17 +1,48 @@
 <Window x:Class="Ymm4MaterialBrowser.FolderAssignWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="フォルダの割り当て" Width="420" Height="300"
+        Title="フォルダの割り当て" Width="420" Height="600"
         WindowStartupLocation="CenterOwner">
     <StackPanel Margin="12">
         <TextBlock x:Name="FolderPathText" TextWrapping="Wrap" Foreground="Gray" />
-        <TextBlock Text="このフォルダ内の素材すべてに適用されます。素材ごとの手動値とファイル名の解析値が優先されます。" TextWrapping="Wrap" Margin="0,4,0,0" FontSize="11" Foreground="Gray" />
+        <TextBlock Text="このフォルダ内の素材すべてに適用されます。素材ごとの手動値が優先されます。" TextWrapping="Wrap" Margin="0,4,0,0" FontSize="11" Foreground="Gray" />
         <TextBlock Text="作者名" Margin="0,10,0,2" Foreground="Gray" FontSize="11" />
         <TextBox x:Name="AuthorBox" />
         <TextBlock Text="親作品ID" Margin="0,8,0,2" Foreground="Gray" FontSize="11" />
         <TextBox x:Name="ParentIdBox" />
         <TextBlock Text="分類" Margin="0,8,0,2" Foreground="Gray" FontSize="11" />
         <ComboBox x:Name="CategoryBox" IsEditable="True" />
+        <TextBlock Text="ライセンス" Margin="0,10,0,2" Foreground="Gray" FontSize="11" />
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="86" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <TextBlock Grid.Row="0" Grid.Column="0" Text="利用範囲" VerticalAlignment="Center" FontSize="11" />
+            <ComboBox Grid.Row="0" Grid.Column="1" x:Name="RangeBox" Margin="0,1" />
+            <TextBlock Grid.Row="1" Grid.Column="0" Text="親子登録" VerticalAlignment="Center" FontSize="11" />
+            <ComboBox Grid.Row="1" Grid.Column="1" x:Name="OyakoBox" Margin="0,1" />
+            <TextBlock Grid.Row="2" Grid.Column="0" Text="権利表記" VerticalAlignment="Center" FontSize="11" />
+            <ComboBox Grid.Row="2" Grid.Column="1" x:Name="KenriBox" Margin="0,1" />
+            <TextBlock Grid.Row="3" Grid.Column="0" Text="収益化・個人" VerticalAlignment="Center" FontSize="11" />
+            <ComboBox Grid.Row="3" Grid.Column="1" x:Name="MonetIndBox" Margin="0,1" />
+            <TextBlock Grid.Row="4" Grid.Column="0" Text="収益化・法人" VerticalAlignment="Center" FontSize="11" />
+            <ComboBox Grid.Row="4" Grid.Column="1" x:Name="MonetCorpBox" Margin="0,1" />
+            <TextBlock Grid.Row="5" Grid.Column="0" Text="営利・個人" VerticalAlignment="Center" FontSize="11" />
+            <ComboBox Grid.Row="5" Grid.Column="1" x:Name="CommIndBox" Margin="0,1" />
+            <TextBlock Grid.Row="6" Grid.Column="0" Text="営利・法人" VerticalAlignment="Center" FontSize="11" />
+            <ComboBox Grid.Row="6" Grid.Column="1" x:Name="CommCorpBox" Margin="0,1" />
+        </Grid>
+        <TextBlock x:Name="LicenseNoteText" Margin="0,3,0,0" Foreground="Gray" TextWrapping="Wrap" FontSize="11" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
             <Button Content="割り当てを消す" Click="Clear_Click" Padding="10,4" Margin="0,0,6,0" />
             <Button Content="保存" Click="Save_Click" Padding="12,4" Margin="0,0,6,0" />

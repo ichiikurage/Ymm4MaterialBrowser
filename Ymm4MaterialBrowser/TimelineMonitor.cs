@@ -1,4 +1,5 @@
-using System.Collections;
+﻿using System.Collections;
+using System.Collections.Concurrent;
 using System.Reflection;
 using System.Windows;
 
@@ -11,9 +12,39 @@ namespace Ymm4MaterialBrowser;
 /// Any failure returns an empty set instead of throwing.</summary>
 public static class TimelineMonitor
 {
-    public static HashSet<string> GetUsedFileNames()
+    // Reflection metadata is identical for every instance of a type, so
+    // it is resolved once and reused by every scan.
+    private static readonly ConcurrentDictionary<Type, PropertyInfo[]> PublicProperties = new();
+    private static readonly ConcurrentDictionary<Type, PropertyInfo[]> AllProperties = new();
+    private static readonly ConcurrentDictionary<Type, FieldInfo[]> AllFields = new();
+
+    private static PropertyInfo[] GetPublicProperties(Type type)
+        => PublicProperties.GetOrAdd(type, static t =>
+        {
+            try { return t.GetProperties(BindingFlags.Public | BindingFlags.Instance); }
+            catch (Exception) { return []; }
+        });
+
+    private static PropertyInfo[] GetAllProperties(Type type)
+        => AllProperties.GetOrAdd(type, static t =>
+        {
+            try { return t.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance); }
+            catch (Exception) { return []; }
+        });
+
+    private static FieldInfo[] GetAllFields(Type type)
+        => AllFields.GetOrAdd(type, static t =>
+        {
+            try { return t.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance); }
+            catch (Exception) { return []; }
+        });
+
+    /// <summary>Resolves the timeline's item view models. This touches
+    /// WPF window objects owned by the UI thread, so it must be called
+    /// on the UI thread; the returned list is plain data and the heavy
+    /// scan below can run on a background thread.</summary>
+    public static List<object>? CaptureTimelineItems()
     {
-        var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         try
         {
             var mainWindow = Application.Current.Windows
@@ -26,7 +57,7 @@ public static class TimelineMonitor
             var viewModel = mainWindow?.DataContext;
             if (viewModel is null)
             {
-                return result;
+                return null;
             }
 
             var timelineViewModel = GetProperty(viewModel, "ActiveTimelineViewModel");
@@ -39,52 +70,7 @@ public static class TimelineMonitor
 
             if (GetProperty(timelineViewModel, "Items") is IEnumerable items)
             {
-                var itemList = items.Cast<object?>().Where(i => i is not null).ToList();
-
-                // First pass: labels only, for every item. This is the
-                // original, reliable route and must not be lost even if
-                // the property scan below fails on some item.
-                foreach (var item in itemList)
-                {
-                    var label = GetProperty(item, "Label")?.ToString();
-                    if (!string.IsNullOrWhiteSpace(label))
-                    {
-                        result.Add(label);
-                    }
-                }
-
-                // Second pass: standing-picture items and shape fills
-                // reference their image file inside the item's properties
-                // rather than in the label, so scan property values for
-                // file paths too. Each item is isolated: a failure on one
-                // item never stops the others.
-                foreach (var item in itemList)
-                {
-                    try
-                    {
-                        CollectMaterialFileNames(item!, result, depth: 0);
-                    }
-                    catch (Exception)
-                    {
-                        // Keep scanning the remaining items.
-                    }
-
-                    // The view model itself exposes no file path for shape
-                    // or standing-picture items; the model item underneath
-                    // (YukkuriMovieMaker.Project.Items.*) holds the actual
-                    // parameters, so scan those too.
-                    foreach (var modelItem in ExtractModelItems(item!))
-                    {
-                        try
-                        {
-                            CollectFromModel(modelItem, result);
-                        }
-                        catch (Exception)
-                        {
-                            // Keep scanning the remaining items.
-                        }
-                    }
-                }
+                return items.Cast<object?>().Where(i => i is not null).Cast<object>().ToList();
             }
         }
         catch (Exception)
@@ -92,7 +78,77 @@ public static class TimelineMonitor
             // Reflection into YMM4 internals must never break the browser.
         }
 
+        return null;
+    }
+
+    /// <summary>Scans already-captured timeline items for material file
+    /// names. Safe to run on a background thread: it only reads item
+    /// view-model properties and project model objects.</summary>
+    public static HashSet<string> ScanUsedFileNames(List<object> itemList)
+    {
+        var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        // First pass: labels only, for every item. This is the
+        // original, reliable route and must not be lost even if
+        // the property scan below fails on some item.
+        foreach (var item in itemList)
+        {
+            try
+            {
+                var label = GetProperty(item, "Label")?.ToString();
+                if (!string.IsNullOrWhiteSpace(label))
+                {
+                    result.Add(label);
+                }
+            }
+            catch (Exception)
+            {
+                // Keep scanning the remaining items.
+            }
+        }
+
+        // Second pass: standing-picture items and shape fills
+        // reference their image file inside the item's properties
+        // rather than in the label, so scan property values for
+        // file paths too. Each item is isolated: a failure on one
+        // item never stops the others.
+        foreach (var item in itemList)
+        {
+            try
+            {
+                CollectMaterialFileNames(item, result, depth: 0);
+            }
+            catch (Exception)
+            {
+                // Keep scanning the remaining items.
+            }
+
+            // The view model itself exposes no file path for shape
+            // or standing-picture items; the model item underneath
+            // (YukkuriMovieMaker.Project.Items.*) holds the actual
+            // parameters, so scan those too.
+            foreach (var modelItem in ExtractModelItems(item))
+            {
+                try
+                {
+                    CollectFromModel(modelItem, result);
+                }
+                catch (Exception)
+                {
+                    // Keep scanning the remaining items.
+                }
+            }
+        }
+
         return result;
+    }
+
+    public static HashSet<string> GetUsedFileNames()
+    {
+        var items = CaptureTimelineItems();
+        return items is null
+            ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            : ScanUsedFileNames(items);
     }
 
     private static readonly string[] MaterialExtensions =
@@ -186,17 +242,7 @@ public static class TimelineMonitor
             return;
         }
 
-        PropertyInfo[] properties;
-        try
-        {
-            properties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance);
-        }
-        catch (Exception)
-        {
-            return;
-        }
-
-        foreach (var property in properties)
+        foreach (var property in GetPublicProperties(type))
         {
             if (property.GetIndexParameters().Length > 0)
             {
@@ -232,7 +278,7 @@ public static class TimelineMonitor
         var found = new List<object>();
         const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
 
-        foreach (var field in viewModel.GetType().GetFields(flags))
+        foreach (var field in GetAllFields(viewModel.GetType()))
         {
             object? value;
             try
@@ -255,7 +301,7 @@ public static class TimelineMonitor
             return found;
         }
 
-        foreach (var property in viewModel.GetType().GetProperties(flags))
+        foreach (var property in GetAllProperties(viewModel.GetType()))
         {
             if (property.GetIndexParameters().Length > 0)
             {
@@ -315,15 +361,7 @@ public static class TimelineMonitor
                 continue;
             }
 
-            FieldInfo[] fields;
-            try
-            {
-                fields = current.GetType().GetFields(flags);
-            }
-            catch (Exception)
-            {
-                continue;
-            }
+            var fields = GetAllFields(current.GetType());
 
             foreach (var field in fields)
             {
@@ -389,15 +427,7 @@ public static class TimelineMonitor
         var type = current.GetType();
         const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
 
-        PropertyInfo[] properties;
-        try
-        {
-            properties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance);
-        }
-        catch (Exception)
-        {
-            properties = [];
-        }
+        var properties = GetPublicProperties(type);
 
         foreach (var property in properties)
         {
@@ -419,15 +449,7 @@ public static class TimelineMonitor
             EnqueueModelValue(value, result, depth, visited, queue);
         }
 
-        FieldInfo[] fields;
-        try
-        {
-            fields = type.GetFields(flags);
-        }
-        catch (Exception)
-        {
-            fields = [];
-        }
+        var fields = GetAllFields(type);
 
         foreach (var field in fields)
         {

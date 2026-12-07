@@ -93,7 +93,10 @@
                 </ListBox.ItemTemplate>
             </ListBox>
 
-            <StackPanel Grid.Column="2" Margin="10,0,0,0">
+            <ScrollViewer Grid.Column="2" Margin="10,0,0,0"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled">
+                <StackPanel>
                 <Grid Height="150">
                     <Image x:Name="PreviewImage" Stretch="Uniform" />
                     <MediaElement x:Name="VideoPreview" Stretch="Uniform"
@@ -188,7 +191,8 @@
                     <Button Content="パスをコピー" Click="CopyPaths_Click" Padding="8,3" />
                 </StackPanel>
                 <Button Content="フォルダを開く" Click="OpenFolder_Click" Padding="8,3" Margin="0,6,0,0" HorizontalAlignment="Left" />
-            </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
         </Grid>
 
         <TextBlock x:Name="StatusText"

@@ -1,6 +1,6 @@
 <Project>
   <PropertyGroup>
     <!-- YMM4のインストールフォルダを、末尾の \ まで含めて指定してください。 -->
-    <YMM4DirPath>D:\YMM4 Plugin development\YukkuriMovieMaker_v4_Lite\</YMM4DirPath>
+    <YMM4DirPath>C:\YukkuriMovieMaker_v4_Lite\</YMM4DirPath>
   </PropertyGroup>
 </Project>

@@ -1,6 +1,7 @@
-using System.Collections.Specialized;
+﻿using System.Collections.Specialized;
 using System.Diagnostics;
 using System.IO;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
@@ -135,16 +136,46 @@ public partial class MainView : UserControl
 
     /// <summary>Polls the YMM4 timeline and updates the in-use highlight,
     /// the strictest-license summary and (if enabled) the in-use filter.</summary>
-    private void RefreshUsedState()
+    private bool usedScanRunning;
+
+    private async void RefreshUsedState()
     {
-        var used = TimelineMonitor.GetUsedFileNames();
-        if (used.SetEquals(lastUsedNames))
+        if (usedScanRunning)
         {
             return;
         }
 
-        lastUsedNames = used;
-        ApplyUsedState();
+        // Capturing the item list touches WPF window objects, so it
+        // happens here on the UI thread; only the heavy scan moves to
+        // a background thread. (Reading Application.Current.Windows
+        // from a background thread throws, and the scan's catch-all
+        // would silently return an empty set every time.)
+        var items = TimelineMonitor.CaptureTimelineItems();
+        if (items is null)
+        {
+            return;
+        }
+
+        usedScanRunning = true;
+        try
+        {
+            var used = await Task.Run(() => TimelineMonitor.ScanUsedFileNames(items));
+            if (used.SetEquals(lastUsedNames))
+            {
+                return;
+            }
+
+            lastUsedNames = used;
+            ApplyUsedState();
+        }
+        catch (Exception)
+        {
+            // Keep the previous state when a scan fails.
+        }
+        finally
+        {
+            usedScanRunning = false;
+        }
     }
 
     private void ApplyUsedState()
@@ -158,7 +189,7 @@ public partial class MainView : UserControl
         }
 
         var summary = LicenseCode.StrictestSummary(
-            allItems.Where(i => i.IsUsed).Select(i => i.LicenseNotation));
+            allItems.Where(i => i.IsUsed).Select(i => i.EffectiveLicenseNotation));
         StrictestText.Text = summary is null
             ? ""
             : $"使用中素材の最厳条件: {summary}";
@@ -226,7 +257,7 @@ public partial class MainView : UserControl
                 if (index.Overrides.TryGetValue(path, out var manual))
                 {
                     item.ParentId = manual.ParentId;
-                    item.LicenseNotation = manual.LicenseNotation;
+                    item.ManualLicenseNotation = manual.LicenseNotation;
                     item.Title = manual.Title;
                     item.Author = manual.Author;
                     item.Memo = manual.Memo;
@@ -335,8 +366,8 @@ public partial class MainView : UserControl
         }
         DetailName.Text = selectedItem.FileName;
         ParentIdBox.Text = selectedItem.ParentId ?? "";
-        TitleBox.Text = selectedItem.Title ?? "";
-        AuthorBox.Text = selectedItem.Author ?? "";
+        TitleBox.Text = selectedItem.Title ?? selectedItem.ParsedTitle ?? "";
+        AuthorBox.Text = selectedItem.EffectiveAuthor ?? "";
         CategoryBox.Text = selectedItem.EffectiveCategory;
         MemoBox.Text = selectedItem.Memo ?? "";
         FillLicenseEditors(selectedItem);
@@ -366,7 +397,14 @@ public partial class MainView : UserControl
         var licenseNote = "";
         if (TryComposeFromEditors(out var composed))
         {
-            selectedItem.LicenseNotation = composed;
+            // A composed value identical to what the folder assignment
+            // or the file name already provides is not frozen as a
+            // manual value.
+            var autoLicense = selectedItem.AssignedLicenseNotation ?? selectedItem.LicenseNotation;
+            selectedItem.ManualLicenseNotation = string.Equals(
+                composed, autoLicense, StringComparison.OrdinalIgnoreCase)
+                ? null
+                : composed;
         }
         else
         {
@@ -374,14 +412,23 @@ public partial class MainView : UserControl
         }
 
         selectedItem.ParentId = parentId.Length == 0 ? null : parentId;
-        selectedItem.Title = title.Length == 0 ? null : title;
-        selectedItem.Author = author.Length == 0 ? null : author;
+        selectedItem.Title = title.Length == 0
+                             || string.Equals(title, selectedItem.ParsedTitle, StringComparison.Ordinal)
+            ? null
+            : title;
+        var autoAuthor = !string.IsNullOrWhiteSpace(selectedItem.AssignedAuthor)
+            ? selectedItem.AssignedAuthor
+            : selectedItem.ParsedAuthor;
+        selectedItem.Author = author.Length == 0
+                              || string.Equals(author, autoAuthor, StringComparison.Ordinal)
+            ? null
+            : author;
         selectedItem.Category = category.Length == 0 ? null : category;
         selectedItem.Memo = memo.Length == 0 ? null : memo;
         index.Overrides[selectedItem.FullPath] = new MaterialOverride
         {
             ParentId = selectedItem.ParentId,
-            LicenseNotation = selectedItem.LicenseNotation,
+            LicenseNotation = selectedItem.ManualLicenseNotation,
             Title = selectedItem.Title,
             Author = selectedItem.Author,
             Memo = selectedItem.Memo,
@@ -442,7 +489,7 @@ public partial class MainView : UserControl
     private void FillLicenseEditors(MaterialItem? item)
     {
         fillingLicenseEditors = true;
-        var parts = item is null ? null : LicenseCode.Split(item.LicenseNotation);
+        var parts = item is null ? null : LicenseCode.Split(item.EffectiveLicenseNotation);
         if (parts is { } p)
         {
             SelectByCode(RangeBox, RangeCodes, p.Range);
@@ -462,7 +509,14 @@ public partial class MainView : UserControl
         }
 
         fillingLicenseEditors = false;
-        UpdateLicenseRawText(item?.LicenseNotation);
+        UpdateLicenseRawText(item?.EffectiveLicenseNotation);
+        if (item is not null
+            && string.IsNullOrWhiteSpace(item.ManualLicenseNotation)
+            && !string.IsNullOrWhiteSpace(item.AssignedLicenseNotation)
+            && LicenseCode.Split(item.AssignedLicenseNotation) is not null)
+        {
+            LicenseRawText.Text = $"表記: {item.AssignedLicenseNotation} / フォルダの割り当て";
+        }
     }
 
     private static void SelectByCode<T>(ComboBox box, T[] codes, T code)
@@ -519,9 +573,9 @@ public partial class MainView : UserControl
         else if (notation is null)
         {
             LicenseRawText.Text = selectedItem is not null
-                                      && !string.IsNullOrWhiteSpace(selectedItem.LicenseNotation)
-                                      && LicenseCode.Split(selectedItem.LicenseNotation) is null
-                ? $"表記: {selectedItem.LicenseNotation} / 解釈できない形式です。項目を選ぶと上書きされます"
+                                      && !string.IsNullOrWhiteSpace(selectedItem.EffectiveLicenseNotation)
+                                      && LicenseCode.Split(selectedItem.EffectiveLicenseNotation) is null
+                ? $"表記: {selectedItem.EffectiveLicenseNotation} / 解釈できない形式です。項目を選ぶと上書きされます"
                 : "";
         }
         else
@@ -575,6 +629,7 @@ public partial class MainView : UserControl
         var parsed = FilenameParser.Parse(selectedItem.FullPath);
         selectedItem.ParentId = parsed.ParentId;
         selectedItem.LicenseNotation = parsed.LicenseNotation;
+        selectedItem.ManualLicenseNotation = null;
         selectedItem.ParsedTitle = parsed.ParsedTitle;
         selectedItem.ParsedAuthor = parsed.ParsedAuthor;
         selectedItem.Title = null;
@@ -582,8 +637,8 @@ public partial class MainView : UserControl
         selectedItem.Category = null;
         selectedItem.Memo = null;
         ParentIdBox.Text = selectedItem.ParentId ?? "";
-        TitleBox.Text = "";
-        AuthorBox.Text = "";
+        TitleBox.Text = selectedItem.ParsedTitle ?? "";
+        AuthorBox.Text = selectedItem.EffectiveAuthor ?? "";
         CategoryBox.Text = selectedItem.EffectiveCategory;
         MemoBox.Text = "";
         FillLicenseEditors(selectedItem);
@@ -626,6 +681,7 @@ public partial class MainView : UserControl
         item.AssignedParentId = assignment?.ParentId;
         item.AssignedAuthor = assignment?.Author;
         item.AssignedCategory = assignment?.Category;
+        item.AssignedLicenseNotation = assignment?.LicenseNotation;
     }
 
     /// <summary>Rebuilds the category filter and the detail pane's
@@ -1265,7 +1321,7 @@ public partial class MainView : UserControl
             if (index.Overrides.TryGetValue(path, out var manual))
             {
                 item.ParentId = manual.ParentId;
-                item.LicenseNotation = manual.LicenseNotation;
+                item.ManualLicenseNotation = manual.LicenseNotation;
                 item.Title = manual.Title;
                 item.Author = manual.Author;
                 item.Memo = manual.Memo;
@@ -1315,7 +1371,7 @@ public partial class MainView : UserControl
                 !string.IsNullOrWhiteSpace(item.EffectiveCategory)
                     ? item.EffectiveCategory
                     : item.Kind == MaterialKind.Other ? "その他" : item.KindDisplay,
-                item.LicenseNotation))
+                item.EffectiveLicenseNotation))
             .ToList();
 
         if (entries.Count == 0)
